@@ -1,7 +1,7 @@
 {
   "rules": {
     "COMMON_RULES.md": 19,
-    "PYTHON_RULES.md": 9,
+    "PYTHON_RULES.md": 10,
     "implementation_flow_addons/graphify.md": 15,
     "IMPLEMENTATION_FLOW.md": 25,
     "implementation_flow_addons/graphify_flow.md": 2
