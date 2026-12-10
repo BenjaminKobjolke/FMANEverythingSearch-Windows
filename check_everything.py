@@ -28,6 +28,13 @@ def _stub_fman():
     fs.FileSystem = object
     fs.Column = object
     fs.cached = lambda fn: fn
+    fs.exists = os.path.exists
+    fs.move = os.rename
+    fs.samefile = os.path.samefile
+    fs.is_dir = os.path.isdir
+    fs.removed, fs.changed = [], []
+    fs.notify_file_removed = fs.removed.append
+    fs.notify_file_changed = fs.changed.append
 
     url = types.ModuleType('fman.url')
     url.as_url = lambda p, **kw: p
@@ -236,6 +243,10 @@ def main():
         e.search_everything = original
         e.EverythingFS._results_cache.clear()
         e.EverythingFS._last_error = None
+
+    # 7. Copy, move, delete and rename act on the real files behind the rows.
+    import check_result_commands
+    check_result_commands.check(e)
 
     print('OK - all checks passed')
     return 0
