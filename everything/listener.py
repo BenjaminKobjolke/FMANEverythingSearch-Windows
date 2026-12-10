@@ -6,6 +6,12 @@ from fman.url import as_url, splitscheme
 from .commands import _set_everything_path
 from .core import _is_placeholder
 from .filesystem import get_everything_fs
+from .result_commands import (
+    FILE_ARGUMENT,
+    RENAME_RESULT_COMMAND,
+    RUN_ON_RESULTS_COMMAND,
+    is_results_pane,
+)
 from .settings import logger
 
 # Handle opening files directly from Everything search results
@@ -59,6 +65,13 @@ class EverythingOpenListener(DirectoryPaneListener):
             return True
 
     def on_command(self, command_name, args):
+        if is_results_pane(self.pane):
+            # fman's own file commands would get the virtual row urls.
+            file_argument = FILE_ARGUMENT.get(command_name)
+            if file_argument and file_argument not in args:
+                return RUN_ON_RESULTS_COMMAND, {'command': command_name}
+            if command_name == 'rename':
+                return RENAME_RESULT_COMMAND, {}
         if command_name == 'open_file':
             if 'url' in args:
                 url = args['url']

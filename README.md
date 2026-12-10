@@ -45,6 +45,11 @@ so pressing Enter runs it again, and typing (or Del) replaces it. This means a
 search dismissed by an error dialog is not lost — fix the cause, press Alt+E,
 Enter. The term is kept for the current fman session only.
 
+In the result list, the file keys act on the real files of the selected hits:
+F5 copies and F6 moves them to the other pane, Delete moves them to the recycle
+bin and Shift+Delete deletes them for good, Shift+F6 renames the hit under the
+cursor. Hits that were moved away or deleted leave the list.
+
 ### Search the current folder only
 
 Type "Everything in this folder" in the command palette or press Alt+Shift+E. The

@@ -15,6 +15,8 @@ from .columns import Name as Name
 from .columns import Path as Path
 from .columns import Size as Size
 from .listener import EverythingOpenListener as EverythingOpenListener
+from .result_commands import RenameEverythingResult as RenameEverythingResult
+from .result_commands import RunOnEverythingResults as RunOnEverythingResults
 
 from fman import show_alert as show_alert
 from fman import show_prompt as show_prompt

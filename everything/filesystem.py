@@ -105,9 +105,12 @@ class EverythingFS(FileSystem):
             if search_term in EverythingFS._results_cache:
                 count, results = EverythingFS._results_cache[search_term]
                 logger.info(f"Returning {len(results)} search results from cache")
-                for i in range(len(results)):
-                    # Prefix the index so fman treats it as a path component.
-                    yield f"/{i}"
+                for i, result in enumerate(results):
+                    # Dropped rows stay as None so later indexes keep pointing at
+                    # the same file.
+                    if result is not None:
+                        # Prefix the index so fman treats it as a path component.
+                        yield f"/{i}"
             else:
                 logger.info("No results in cache")
                 yield "placeholder"
@@ -175,15 +178,10 @@ class EverythingFS(FileSystem):
         if '/' in path:
             base_path, index = path.rsplit('/', 1)
             try:
-                index = int(index)
-                # Get the actual file path
-                search_term = EverythingFS._current_search_term
-                if search_term in EverythingFS._results_cache:
-                    count, results = EverythingFS._results_cache[search_term]
-                    if 0 <= index < len(results):
-                        file_path = results[index]['path']
-                        return as_url(file_path)
-            except (ValueError, IndexError, KeyError):
+                item = self.get_item_at_index(index)
+                if item is not None:
+                    return as_url(item['path'])
+            except KeyError:
                 pass
         return self.scheme + path
 
@@ -197,34 +195,38 @@ class EverythingFS(FileSystem):
         if '/' in path:
             base_path, index = path.rsplit('/', 1)
             try:
-                index = int(index)
-                search_term = EverythingFS._current_search_term
-                if search_term in EverythingFS._results_cache:
-                    count, results = EverythingFS._results_cache[search_term]
-                    if 0 <= index < len(results):
-                        # Check if the path ends with a directory separator
-                        file_path = results[index]['path']
-                        return os.path.isdir(file_path)
-            except (ValueError, IndexError, KeyError):
+                item = self.get_item_at_index(index)
+                if item is not None:
+                    return os.path.isdir(item['path'])
+            except KeyError:
                 pass
         return False
+
+    def cached_results(self):
+        """The cached result list of the current search, or None when there is none."""
+        search_term = EverythingFS._current_search_term
+        if len(search_term) < 3:
+            return None
+        if search_term not in EverythingFS._results_cache:
+            logger.info(f"cached_results: No results for '{search_term}'")
+            return None
+        return EverythingFS._results_cache[search_term][1]
 
     def get_item_at_index(self, index):
         try:
             index = int(index)
-            search_term = EverythingFS._current_search_term
-            if len(search_term) < 3:
-                return None
+        except ValueError:
+            return None
+        results = self.cached_results()
+        if results is not None and 0 <= index < len(results):
+            return results[index]
+        return None
 
-            if search_term in EverythingFS._results_cache:
-                count, results = EverythingFS._results_cache[search_term]
-                if 0 <= index < len(results):
-                    return results[index]
-            else:
-                logger.info(f"get_item_at_index: No results for '{search_term}'")
-            return None
-        except (ValueError, IndexError):
-            return None
+    def drop_item_at_index(self, index: int) -> None:
+        # None in place keeps the later indexes pointing at the same files.
+        results = self.cached_results()
+        if results is not None and 0 <= index < len(results):
+            results[index] = None
 
 
 _everything_fs_instance = None
