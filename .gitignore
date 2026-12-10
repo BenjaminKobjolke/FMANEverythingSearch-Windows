@@ -176,6 +176,9 @@ cython_debug/
 # Temporary commit message
 tmp/commit_msg.tmp
 
+# Ticket tool working files
+/tmp/
+
 # AI working files
 .claude/
 /PLAN_*.md
