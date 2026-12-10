@@ -4,8 +4,10 @@ A [fman](https://fman.io) plugin that integrates with [Everything](https://www.v
 
 ## Features
 
-- Type "everything" in fman or press Alt+E to start the Everything search
-- Enter a search term in the prompt dialog (minimum 3 characters)
+- Press Alt+E for the live search: hits appear while you type (from the 3rd
+  character), each with its folder under the name (needs fman++)
+- Type "everything" in the command palette for the prompt-based search: enter a
+  search term (minimum 3 characters) and the hits open as a result list
 - The prompt remembers your last search term and preselects it, so Enter repeats
   the search and typing replaces it
 - Type "Everything in this folder" or press Alt+Shift+E to search only the current
@@ -28,7 +30,24 @@ If you prefer to use the Everything API server instead of the bundled DLL for se
 
 ## Usage
 
-1. Type "everything" in fman or press Alt+E
+### Live search (Alt+E)
+
+Press Alt+E and start typing. From the 3rd character on, the picker lists the
+matching files and folders (at most 100), each with its folder shown below the
+name, and updates as you type.
+
+- Enter on a file opens its folder with the cursor on the file.
+- Enter on a folder opens that folder.
+- Shift+Enter shows all hits in the pane as the result list described below, so
+  copy, move and delete work on them.
+
+The live search needs fman++ (it uses the picker's live refresh and Shift+Enter).
+In classic fman, use the prompt-based search below. When Everything is not
+running or nothing matches, the message appears as a row in the picker.
+
+### Prompt-based search
+
+1. Type "everything" in the command palette
 2. Enter a search term in the prompt dialog (minimum 3 characters)
 3. The plugin will search for files and directories matching your search term
 4. Results will be displayed in a custom view with columns for:
@@ -42,8 +61,9 @@ If you prefer to use the Everything API server instead of the bundled DLL for se
 
 The prompt is prefilled with the term you entered last and it is fully selected,
 so pressing Enter runs it again, and typing (or Del) replaces it. This means a
-search dismissed by an error dialog is not lost — fix the cause, press Alt+E,
-Enter. The term is kept for the current fman session only.
+search dismissed by an error dialog is not lost — fix the cause, run it again,
+Enter. The live search (Alt+E) prefills the same term. The term is kept for the
+current fman session only.
 
 In the result list, the file keys act on the real files of the selected hits:
 F5 copies and F6 moves them to the other pane, Delete moves them to the recycle
