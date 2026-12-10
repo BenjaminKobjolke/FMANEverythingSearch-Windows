@@ -18,6 +18,11 @@ from .settings import SETTINGS, logger, log_file
 # and waits out the full timeout again.
 _dll_hung = False
 
+def scoped_query(folder: str, term: str) -> str:
+    """Everything query for `term` limited to `folder` and its subfolders."""
+    # Trailing backslash so C:\proj does not also match C:\project.
+    return f'"{os.path.join(folder, "")}" {term}'
+
 def search_everything_api(query):
     """
     Search Everything using the HTTP API

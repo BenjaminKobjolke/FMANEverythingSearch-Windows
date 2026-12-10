@@ -8,6 +8,8 @@ A [fman](https://fman.io) plugin that integrates with [Everything](https://www.v
 - Enter a search term in the prompt dialog (minimum 3 characters)
 - The prompt remembers your last search term and preselects it, so Enter repeats
   the search and typing replaces it
+- Type "Everything in this folder" or press Alt+Shift+E to search only the current
+  folder and its subfolders
 - View search results in a custom view
 - Navigate to files or directories by clicking on them
 
@@ -42,6 +44,17 @@ The prompt is prefilled with the term you entered last and it is fully selected,
 so pressing Enter runs it again, and typing (or Del) replaces it. This means a
 search dismissed by an error dialog is not lost — fix the cause, press Alt+E,
 Enter. The term is kept for the current fman session only.
+
+### Search the current folder only
+
+Type "Everything in this folder" in the command palette or press Alt+Shift+E. The
+prompt names the folder you are in, and the search covers that folder and all its
+subfolders — files from other folders and drives stay out. Results open in the same
+result list, and failures show the same dialogs as the normal search.
+
+The command is only available in folders on disk; it is hidden in the palette
+elsewhere, e.g. inside a result list. The search term is shared with Alt+E, so
+switching between the two keeps what you typed.
 
 ## When a search fails
 

@@ -11,6 +11,7 @@ import os
 import sys
 import time
 import types
+import urllib.parse
 
 
 def _stub_fman():
@@ -150,6 +151,41 @@ def main():
         e._set_everything_path(_Cmd())
         assert alerts == [], f'alerted on a successful search: {alerts}'
         assert paths == ['everything:///gutschein'], paths
+
+        # 4d. Scoped search: the folder becomes part of the Everything query and
+        #     the result path, but alerts and the remembered term keep the plain
+        #     term. Zero results first: a hit is cached under the scoped query.
+        assert e.scoped_query('C:\\proj', 'abc') == '"C:\\proj\\" abc'
+        assert e.scoped_query('C:\\', 'abc') == '"C:\\" abc'
+        scoped = '"C:\\proj\\" gutschein'
+        queries = []
+
+        alerts.clear()
+        paths.clear()
+        e.search_everything = lambda q: (queries.append(q), (0, []))[1]
+        e._set_everything_path(_Cmd(), scope_folder='C:\\proj')
+        assert paths == [], 'navigated despite zero scoped results'
+        assert len(alerts) == 1 and "No files matching 'gutschein'" in alerts[0], alerts
+        assert queries == [scoped], queries
+
+        alerts.clear()
+        queries.clear()
+        e.search_everything = lambda q: (queries.append(q), (1, [
+            {'filename': 'a', 'path': 'p', 'size': 0, 'date_modified': ''}]))[1]
+        e._set_everything_path(_Cmd(), scope_folder='C:\\proj')
+        assert alerts == [], f'alerted on a successful scoped search: {alerts}'
+        assert queries == [scoped], queries
+        assert paths[-1] == 'everything:///' + urllib.parse.quote(scoped), paths
+        assert e.commands._last_search_term == 'gutschein', e.commands._last_search_term
+
+        # The command is offered only in a folder on disk.
+        def _in_folder(url):
+            pane = types.SimpleNamespace(get_path=lambda: url)
+            cmd = object.__new__(e.EverythingInThisFolder)
+            cmd.pane = pane
+            return cmd
+        assert _in_folder('file://C:/proj').is_visible()
+        assert not _in_folder('everything:///x').is_visible()
     finally:
         e.show_alert = original_alert
         e.show_prompt = original_prompt

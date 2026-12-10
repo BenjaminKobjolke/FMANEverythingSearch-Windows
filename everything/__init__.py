@@ -6,6 +6,7 @@ from .core import _call_with_timeout as _call_with_timeout
 from .core import _is_placeholder as _is_placeholder
 from .search import *  # noqa: F401,F403
 from .commands import Everything as Everything
+from .commands import EverythingInThisFolder as EverythingInThisFolder
 from .commands import _set_everything_path as _set_everything_path
 from .filesystem import EverythingFS as EverythingFS
 from .filesystem import get_everything_fs as get_everything_fs
