@@ -2,14 +2,15 @@ import ctypes
 import datetime
 import json
 import os
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from .core import (
     DLL_LOAD_ERROR, Error, HUNG_MSG, HUNG_REMEDY, INDEXING_MSG,
-    INDEXING_REMEDY, NOT_RUNNING_MSG, NOT_RUNNING_REMEDY, Request,
-    SearchUnavailable, Timeout, _call_with_timeout, everything_dll,
+    INDEXING_REMEDY, MAX_RESULTS, NOT_RUNNING_MSG, NOT_RUNNING_REMEDY, Request,
+    SEARCH_FAILED_MSG, SearchUnavailable, Timeout, _call_with_timeout, everything_dll,
 )
 from .settings import SETTINGS, logger, log_file
 
@@ -17,6 +18,10 @@ from .settings import SETTINGS, logger, log_file
 # Without this flag every later search leaks another permanently blocked thread
 # and waits out the full timeout again.
 _dll_hung = False
+
+# The Everything SDK keeps the query and its results in process globals, so two
+# searches must never interleave; the live picker searches from timer threads.
+_search_lock = threading.Lock()
 
 def scoped_query(folder: str, term: str) -> str:
     """Everything query for `term` limited to `folder` and its subfolders."""
@@ -126,6 +131,7 @@ def search_everything_dll(query):
         everything_dll.Everything_SetRequestFlags(
             Request.FullPathAndFileName | Request.DateModified | Request.Size
         )
+        everything_dll.Everything_SetMax(MAX_RESULTS)
 
         # Execute the search
         logger.info("Executing search query")
@@ -144,7 +150,7 @@ def search_everything_dll(query):
 
         # Process the results
         results = []
-        for i in range(min(count, 100)):  # Limit to 100 results for performance
+        for i in range(min(count, MAX_RESULTS)):
             # Get the full path and filename
             filename_buffer = ctypes.create_unicode_buffer(32767)  # MAX_PATH
             if everything_dll.Everything_GetResultFullPathNameW(
@@ -220,46 +226,47 @@ def search_everything(query):
     """
     global _dll_hung
 
-    if SETTINGS['mode'] != 'dll':
+    with _search_lock:
+        if SETTINGS['mode'] != 'dll':
+            try:
+                return search_everything_api(query)
+            except Exception as e:
+                raise SearchUnavailable(
+                    "Everything API server unreachable.",
+                    f"{SETTINGS['api_endpoint']} - {e}"
+                )
+
+        # Work out why the DLL path is unusable, if it is. None means "it worked".
+        dll_problem = None
+        if DLL_LOAD_ERROR:
+            dll_problem = DLL_LOAD_ERROR
+        elif everything_dll is None:
+            dll_problem = ("Everything DLL was not loaded.", f"See {log_file}")
+        elif _dll_hung:
+            dll_problem = (HUNG_MSG, HUNG_REMEDY)
+        else:
+            try:
+                return _call_with_timeout(lambda: _dll_probe_and_search(query), 10)
+            except Timeout:
+                _dll_hung = True
+                logger.error("Everything DLL call timed out; disabling DLL mode")
+                dll_problem = (HUNG_MSG, HUNG_REMEDY)
+            except SearchUnavailable as e:
+                dll_problem = (e.headline, e.remedy)
+            except Exception as e:
+                dll_problem = (SEARCH_FAILED_MSG, str(e))
+
+        # The DLL is out. Fall back to the API - but say so, rather than reporting a
+        # localhost connection error for a problem that has nothing to do with it.
+        logger.error(f"DLL search unavailable ({dll_problem[0]}), falling back to API")
         try:
             return search_everything_api(query)
-        except Exception as e:
-            raise SearchUnavailable(
-                "Everything API server unreachable.",
-                f"{SETTINGS['api_endpoint']} - {e}"
-            )
-
-    # Work out why the DLL path is unusable, if it is. None means "it worked".
-    dll_problem = None
-    if DLL_LOAD_ERROR:
-        dll_problem = DLL_LOAD_ERROR
-    elif everything_dll is None:
-        dll_problem = ("Everything DLL was not loaded.", f"See {log_file}")
-    elif _dll_hung:
-        dll_problem = (HUNG_MSG, HUNG_REMEDY)
-    else:
-        try:
-            return _call_with_timeout(lambda: _dll_probe_and_search(query), 10)
-        except Timeout:
-            _dll_hung = True
-            logger.error("Everything DLL call timed out; disabling DLL mode")
-            dll_problem = (HUNG_MSG, HUNG_REMEDY)
-        except SearchUnavailable as e:
-            dll_problem = (e.headline, e.remedy)
-        except Exception as e:
-            dll_problem = ("Everything search failed.", str(e))
-
-    # The DLL is out. Fall back to the API - but say so, rather than reporting a
-    # localhost connection error for a problem that has nothing to do with it.
-    logger.error(f"DLL search unavailable ({dll_problem[0]}), falling back to API")
-    try:
-        return search_everything_api(query)
-    except Exception as api_error:
-        # Full API error goes to the log only. Appending it to the dialog turns a
-        # readable message into a wall of text about a subsystem the user is
-        # probably not even using.
-        logger.error(f"API fallback also failed: {api_error}")
-        # The API fallback's own error stays in the log. Appending it to the dialog
-        # doubles the message length to describe a subsystem the user is usually
-        # not running, and pushes the actionable part off the screen.
-        raise SearchUnavailable(dll_problem[0], dll_problem[1])
+        except Exception as api_error:
+            # Full API error goes to the log only. Appending it to the dialog turns a
+            # readable message into a wall of text about a subsystem the user is
+            # probably not even using.
+            logger.error(f"API fallback also failed: {api_error}")
+            # The API fallback's own error stays in the log. Appending it to the dialog
+            # doubles the message length to describe a subsystem the user is usually
+            # not running, and pushes the actionable part off the screen.
+            raise SearchUnavailable(dll_problem[0], dll_problem[1])

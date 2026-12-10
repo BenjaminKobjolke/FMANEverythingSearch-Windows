@@ -3,7 +3,10 @@ import urllib.parse
 from fman.fs import FileSystem, cached
 from fman.url import as_url
 
-from .core import SearchUnavailable, _is_placeholder
+from .core import (
+    MAX_RESULTS, MIN_SEARCH_LENGTH, NO_MATCH_MSG, SearchUnavailable,
+    _is_placeholder,
+)
 from .settings import logger
 
 class EverythingFS(FileSystem):
@@ -93,7 +96,7 @@ class EverythingFS(FileSystem):
             self._safe_update_search("")
 
         # If search term is too short, show placeholder message
-        if len(EverythingFS._current_search_term) < 3:
+        if len(EverythingFS._current_search_term) < MIN_SEARCH_LENGTH:
             logger.info(
                 f"Search term too short ({len(EverythingFS._current_search_term)} "
                 "chars), showing placeholder"
@@ -121,8 +124,7 @@ class EverythingFS(FileSystem):
         # Debug: Log search term and length
         logger.debug(f"update_search: '{search_term}', Length: {len(search_term)}")
 
-        # Only perform search if search term is at least 3 characters long
-        if len(search_term) >= 3:
+        if len(search_term) >= MIN_SEARCH_LENGTH:
             # Check if we already have results for this search term
             if search_term in EverythingFS._results_cache:
                 logger.info(f"Using cached results for '{search_term}'")
@@ -137,10 +139,9 @@ class EverythingFS(FileSystem):
                 from . import search_everything
                 count, results = search_everything(search_term)
 
-                # Limit the number of results to 100 for performance
-                if len(results) > 100:
-                    results = results[:100]
-                    logger.info("Limited to 100 results")
+                if len(results) > MAX_RESULTS:
+                    results = results[:MAX_RESULTS]
+                    logger.info(f"Limited to {MAX_RESULTS} results")
 
                 if results:
                     # Never cache an empty result set: a search run while Everything
@@ -154,9 +155,7 @@ class EverythingFS(FileSystem):
                 else:
                     # A successful search that matched nothing is not an error, and
                     # must not look like one.
-                    EverythingFS._last_error = (
-                        f"No files matching '{search_term}'.", ""
-                    )
+                    EverythingFS._last_error = (NO_MATCH_MSG.format(search_term), "")
                     logger.info(f"No results for '{search_term}'")
                 return count, results
             except SearchUnavailable as e:
@@ -205,7 +204,7 @@ class EverythingFS(FileSystem):
     def cached_results(self):
         """The cached result list of the current search, or None when there is none."""
         search_term = EverythingFS._current_search_term
-        if len(search_term) < 3:
+        if len(search_term) < MIN_SEARCH_LENGTH:
             return None
         if search_term not in EverythingFS._results_cache:
             logger.info(f"cached_results: No results for '{search_term}'")

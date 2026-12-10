@@ -4,7 +4,12 @@ import threading
 from ctypes.wintypes import BOOL, LPCWSTR, DWORD, LPWSTR, PULARGE_INTEGER
 from fman import clear_status_message, show_status_message
 
-from .settings import SETTINGS, logger
+from .settings import SETTINGS, log_file, logger
+
+MIN_SEARCH_LENGTH = 3
+# Everything sends every match over IPC unless capped, so a short query would
+# transfer hundreds of thousands of rows we never show.
+MAX_RESULTS = 100
 
 
 # Define constants for request flags
@@ -156,6 +161,9 @@ HUNG_REMEDY = "Start the Everything service, then restart fman."
 # a 10-second hang into an instant message.
 INDEXING_MSG = "Everything has no index loaded."
 INDEXING_REMEDY = "Start the Everything service:\nsc start Everything"
+NO_MATCH_MSG = "No files matching '{}'."
+SEARCH_FAILED_MSG = "Everything search failed."
+LOG_HINT = f"See {os.path.basename(log_file)} in your temp folder."
 
 # Set when the DLL could not be loaded at all; a (headline, remedy) pair.
 DLL_LOAD_ERROR = None
@@ -189,6 +197,9 @@ if SETTINGS['mode'] == 'dll':
 
             everything_dll.Everything_SetRequestFlags.argtypes = [DWORD]
             everything_dll.Everything_SetRequestFlags.restype = None
+
+            everything_dll.Everything_SetMax.argtypes = [DWORD]
+            everything_dll.Everything_SetMax.restype = None
 
             everything_dll.Everything_QueryW.argtypes = [BOOL]
             everything_dll.Everything_QueryW.restype = BOOL
@@ -235,5 +246,5 @@ if SETTINGS['mode'] == 'dll':
         else:
             DLL_LOAD_ERROR = (
                 "Everything DLL could not be loaded.",
-                "See fman_everything.log in your temp folder."
+                LOG_HINT
             )

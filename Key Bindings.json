@@ -1,1 +1,1 @@
-[{ "keys": ["Alt+E"], "command": "everything" }, { "keys": ["Alt+Shift+E"], "command": "everything_in_this_folder" }]
+[{ "keys": ["Alt+E"], "command": "everything_live" }, { "keys": ["Alt+Shift+E"], "command": "everything_in_this_folder" }]

@@ -1,10 +1,13 @@
 import os
 import urllib.parse
 from fman import DirectoryPaneCommand
-from fman.url import splitscheme
+from fman.url import as_url, dirname, splitscheme
 
-from .core import SearchUnavailable, StatusMessage
+from .core import (
+    MIN_SEARCH_LENGTH, NO_MATCH_MSG, SearchUnavailable, StatusMessage,
+)
 from .filesystem import get_everything_fs
+from .live import LiveSearch
 from .search import scoped_query
 from .settings import logger
 
@@ -13,6 +16,8 @@ from .settings import logger
 # the next prompt, so Enter repeats it and Del/typing replaces it.
 # ponytail: process-local only; persist via save_json if it should survive restarts.
 _last_search_term = ''
+
+LIVE_TITLE = 'Everything (Shift+Enter: show all in the pane)'
 
 def _set_everything_path(pane_command, scope_folder=None):
     """
@@ -24,12 +29,13 @@ def _set_everything_path(pane_command, scope_folder=None):
             None to search everywhere.
     """
     global _last_search_term
-    from . import show_alert, show_prompt
+    from . import show_prompt
 
     # Show prompt to enter search term, prefilled with the previous one and fully
     # selected.
-    prompt = (f"Search in {scope_folder} (minimum 3 characters)" if scope_folder
-              else 'Enter search term (minimum 3 characters)')
+    minimum = f"(minimum {MIN_SEARCH_LENGTH} characters)"
+    prompt = (f"Search in {scope_folder} {minimum}" if scope_folder
+              else f"Enter search term {minimum}")
     search_term, ok = show_prompt(
         prompt, _last_search_term,
         0, len(_last_search_term)
@@ -42,10 +48,18 @@ def _set_everything_path(pane_command, scope_folder=None):
 
     _last_search_term = search_term
     logger.info(f"User entered search term: '{search_term}'")
+    return _search_and_show(pane_command, search_term, scope_folder)
 
-    if len(search_term) < 3:
+def _search_and_show(pane_command, search_term, scope_folder=None):
+    """
+    Searches Everything and shows the hits as the pane's result list; alerts
+    instead when the term is too short, Everything fails or nothing matches.
+    """
+    from . import show_alert
+
+    if len(search_term) < MIN_SEARCH_LENGTH:
         logger.warning(f"Search term too short: '{search_term}'")
-        show_alert("Please enter at least 3 characters.")
+        show_alert(f"Please enter at least {MIN_SEARCH_LENGTH} characters.")
         return
 
     query = scoped_query(scope_folder, search_term) if scope_folder else search_term
@@ -61,7 +75,7 @@ def _set_everything_path(pane_command, scope_folder=None):
         show_alert(e.alert_text)
         return
     if not results:
-        show_alert(f"No files matching '{search_term}'.")
+        show_alert(NO_MATCH_MSG.format(search_term))
         return
 
     # URL encode the query to handle special characters like colons
@@ -79,6 +93,39 @@ class Everything(DirectoryPaneCommand):
         logger.info("Everything plugin started")
 
         _set_everything_path(self)
+
+class EverythingLive(DirectoryPaneCommand):
+    """
+    Alt+E: a picker that shows Everything's hits while typing. Enter opens a
+    file's folder with the cursor on it, or a folder; Shift+Enter shows all hits
+    in the pane list. Needs fman++ (set_refresh, alt_accept).
+    """
+    def __call__(self):
+        global _last_search_term
+        from . import search_everything, show_quicksearch
+
+        live = LiveSearch(search_everything)
+        try:
+            result = show_quicksearch(
+                live, query=_last_search_term, set_refresh=live.set_refresh,
+                alt_accept=True, title=LIVE_TITLE,
+            )
+        finally:
+            live.stop()
+        if not result:
+            return
+        query, path, to_pane = result
+        _last_search_term = query
+        if to_pane:
+            _search_and_show(self, query)
+        elif path is None:
+            return  # a message row (hint, no match, error)
+        elif os.path.isdir(path):
+            self.pane.set_path(as_url(path))
+        else:
+            url = as_url(path)
+            self.pane.set_path(dirname(url),
+                               callback=lambda: self.pane.place_cursor_at(url))
 
 def _local_folder(pane):
     """The pane's folder as a native path, or None outside file:// folders."""
