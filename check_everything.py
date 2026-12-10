@@ -23,6 +23,17 @@ def _stub_fman():
     fman.show_prompt = lambda *a, **kw: ('', False)
     fman.show_status_message = lambda *a, **kw: None
     fman.clear_status_message = lambda *a, **kw: None
+    fman.show_quicksearch = lambda *a, **kw: None
+
+    class QuicksearchItem:
+        def __init__(self, value, title=None, highlight=None, hint='',
+                     description=''):
+            self.value = value
+            self.title = value if title is None else title
+            self.highlight = highlight or []
+            self.hint = hint
+            self.description = description
+    fman.QuicksearchItem = QuicksearchItem
 
     fs = types.ModuleType('fman.fs')
     fs.FileSystem = object
@@ -247,6 +258,10 @@ def main():
     # 7. Copy, move, delete and rename act on the real files behind the rows.
     import check_result_commands
     check_result_commands.check(e)
+
+    # 8. Live search
+    import check_live_search
+    check_live_search.check(e)
 
     print('OK - all checks passed')
     return 0
