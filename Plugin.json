@@ -1,7 +1,7 @@
 {
   "id": "FMANEverything",
   "name": "Everything Search",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "XIDA",
   "description": "Use Everything search in fman to quickly find files",
   "api_version": 1
