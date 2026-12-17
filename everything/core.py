@@ -1,6 +1,7 @@
 import ctypes
 import os
 import threading
+import time
 from ctypes.wintypes import BOOL, LPCWSTR, DWORD, LPWSTR, PULARGE_INTEGER
 from fman import clear_status_message, show_status_message
 
@@ -78,16 +79,26 @@ def _one_line(text):
     return ' '.join(str(text).split())
 
 class Timeout(Exception):
-    """A call into the Everything DLL did not return in time."""
+    """
+    A call into the Everything DLL did not return in time. `frozen` is True when
+    it was given up on early because Everything itself stopped answering.
+    """
+    def __init__(self, frozen=False):
+        super().__init__()
+        self.frozen = frozen
 
 class SearchUnavailable(Exception):
     """
     A search could not be performed. Both strings are finished, user-facing text:
     `headline` says what is wrong, `remedy` says what to do about it. They are
     rendered as the Name and Path cells of the single row shown in the pane.
+    `can_restart` is True when restarting Everything may help, `is_loading` when
+    it works by itself once Everything has loaded its index.
     """
-    def __init__(self, headline, remedy=""):
+    def __init__(self, headline, remedy="", can_restart=False, is_loading=False):
         super().__init__(headline)
+        self.can_restart = can_restart
+        self.is_loading = is_loading
         self.headline = _one_line(_clean(headline))
         self.remedy = _clean(remedy)
 
@@ -127,7 +138,10 @@ def _is_placeholder(path):
 # elevated (or the Everything service stopped), WinDLL() loads fine but the first
 # IPC call - even Everything_GetMajorVersion() - never returns. No try/except can
 # catch that, so every DLL call goes through a thread we are willing to abandon.
-def _call_with_timeout(fn, secs):
+#
+# A healthy search can take over 10 s, so a short limit would report false hangs.
+# `is_answering` tells a slow Everything from a frozen one within seconds.
+def _call_with_timeout(fn, secs, is_answering=None, check_secs=1):
     box = {}
     def run():
         try:
@@ -136,10 +150,18 @@ def _call_with_timeout(fn, secs):
             box['err'] = e
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
-    thread.join(secs)
+    deadline = time.monotonic() + secs
+    frozen = False
+    while thread.is_alive() and not frozen:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        thread.join(left if is_answering is None else min(left, check_secs))
+        frozen = thread.is_alive() and is_answering is not None \
+            and not is_answering()
     if thread.is_alive():
         # Deliberately abandoned. Joining again would hang us too.
-        raise Timeout()
+        raise Timeout(frozen)
     if 'err' in box:
         raise box['err']
     return box['ok']
@@ -155,12 +177,13 @@ def _call_with_timeout(fn, secs):
 NOT_RUNNING_MSG = "Everything is not running, or fman cannot reach it."
 NOT_RUNNING_REMEDY = "Start Everything, then search again."
 HUNG_MSG = "Everything is running but fman cannot reach it."
-HUNG_REMEDY = "Start the Everything service, then restart fman."
+HUNG_REMEDY = "Press Alt+E to restart Everything."
 # Everything answers version queries but has no index loaded. Checking this is not
 # just cosmetic: a search issued in this state never returns, so the preflight turns
 # a 10-second hang into an instant message.
 INDEXING_MSG = "Everything has no index loaded."
-INDEXING_REMEDY = "Start the Everything service:\nsc start Everything"
+INDEXING_REMEDY = "Its service is stopped.\nPress Alt+E to start it."
+LOADING_MSG = "Everything is still loading its index."
 NO_MATCH_MSG = "No files matching '{}'."
 SEARCH_FAILED_MSG = "Everything search failed."
 LOG_HINT = f"See {os.path.basename(log_file)} in your temp folder."

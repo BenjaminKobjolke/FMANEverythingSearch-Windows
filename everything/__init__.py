@@ -23,3 +23,7 @@ from .result_commands import RunOnEverythingResults as RunOnEverythingResults
 from fman import show_alert as show_alert
 from fman import show_prompt as show_prompt
 from fman import show_quicksearch as show_quicksearch
+import fman as _fman
+
+# An older fman++ has no search window that stays open; it gets the popup.
+show_search_window = getattr(_fman, 'show_quicksearch_window', show_quicksearch)
