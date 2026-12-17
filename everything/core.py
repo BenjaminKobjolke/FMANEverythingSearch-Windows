@@ -4,7 +4,7 @@ import threading
 from ctypes.wintypes import BOOL, LPCWSTR, DWORD, LPWSTR, PULARGE_INTEGER
 from fman import clear_status_message, show_status_message
 
-from .settings import SETTINGS, log_file, logger
+from .settings import BUNDLED_DLLS, SETTINGS, log_file, logger, matching_dll_path
 
 MIN_SEARCH_LENGTH = 3
 # Everything sends every match over IPC unless capped, so a short query would
@@ -173,10 +173,13 @@ everything_dll = None
 
 # Load the DLL if needed
 if SETTINGS['mode'] == 'dll':
+    bits = 8 * ctypes.sizeof(ctypes.c_void_p)
     try:
         # Get the directory where the plugin is located
         plugin_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        dll_path = os.path.join(plugin_dir, SETTINGS['dll_path'])
+        dll_path = os.path.join(
+            plugin_dir, matching_dll_path(SETTINGS['dll_path'], bits)
+        )
         logger.info(f"Loading Everything DLL from {dll_path}")
 
         # Check if the DLL file exists
@@ -237,11 +240,10 @@ if SETTINGS['mode'] == 'dll':
         logger.error(error_msg)
         everything_dll = None
         if getattr(e, 'winerror', None) == 193:
-            bits = 8 * ctypes.sizeof(ctypes.c_void_p)
-            wanted = 'Everything64.dll' if bits == 64 else 'Everything32.dll'
             DLL_LOAD_ERROR = (
                 "Wrong Everything DLL bitness.",
-                f"fman is {bits}-bit - set \"dll_path\" to {wanted} in settings.json."
+                f"fman is {bits}-bit - set \"dll_path\" to "
+                f"{BUNDLED_DLLS[bits]} in settings.json."
             )
         else:
             DLL_LOAD_ERROR = (

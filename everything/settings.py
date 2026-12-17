@@ -26,9 +26,20 @@ logger.info('Everything plugin initialized')
 # Default settings
 DEFAULT_API_ENDPOINT = "http://localhost:5000/everything-search-api/search"
 DEFAULT_SEARCH_MODE = "dll"
-# Must match the bitness of the Python that fman ships (64-bit). A 32-bit default
-# here means a missing settings.json silently produces WinError 193 on load.
-DEFAULT_DLL_PATH = "Everything64.dll"
+# The DLLs shipped with this plugin, by the bitness of the process loading them.
+BUNDLED_DLLS = {32: "Everything32.dll", 64: "Everything64.dll"}
+DEFAULT_DLL_PATH = BUNDLED_DLLS[64]
+
+def matching_dll_path(dll_path: str, bits: int) -> str:
+    """
+    Swap a bundled DLL for the one matching `bits`; keep any other path.
+
+    Loading the wrong one fails with WinError 193, and older versions of this
+    plugin shipped a settings.json that named the 32-bit DLL.
+    """
+    if dll_path.lower() in (name.lower() for name in BUNDLED_DLLS.values()):
+        return BUNDLED_DLLS[bits]
+    return dll_path
 
 # Read settings from settings.ini if available
 def read_settings():

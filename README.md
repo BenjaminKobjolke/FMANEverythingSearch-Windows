@@ -95,7 +95,7 @@ results are no longer cached, where a dialog cannot safely be shown.
 | `Everything is not running, or fman cannot reach it.` | Everything answered nothing at all. Either it is not open, or it runs **as administrator** while fman does not. The two are indistinguishable through the SDK, so the message covers both. |
 | `Everything has no index loaded.` | Everything is reachable but has no database. Either it is still indexing, or the **Everything service is stopped** — with the service down the index never loads, so waiting will not help. Start it from an admin prompt with `sc start Everything`. Note that a search issued in this state never returns, so the plugin refuses it up front rather than hanging. |
 | `Everything is running but fman cannot reach it.` | A call into Everything hung and was abandoned. Same causes as above; Everything search stays disabled until fman is restarted. |
-| `Everything DLL not found.` / `Wrong Everything DLL bitness.` | Fix `dll_path` in `settings.json`. fman is 64-bit, so it needs `Everything64.dll`. |
+| `Everything DLL not found.` / `Wrong Everything DLL bitness.` | Fix `dll_path` in `settings.json`. For the two bundled DLLs the plugin picks the one matching fman by itself, so a bitness error means `dll_path` points at a DLL of your own. |
 | `No files matching '…'.` | The search worked; nothing matched. Not an error. |
 
 If the DLL is unusable the plugin still tries the API server, and says so in the

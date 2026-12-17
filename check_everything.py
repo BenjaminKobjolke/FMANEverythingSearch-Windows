@@ -259,7 +259,17 @@ def main():
     import check_result_commands
     check_result_commands.check(e)
 
-    # 8. Live search
+    # 8. A bundled DLL of the wrong bitness is swapped for the matching one, so an
+    #    old "Everything32.dll" setting cannot cause WinError 193. A custom path is
+    #    the user's choice and stays as it is.
+    from everything.settings import matching_dll_path
+    assert matching_dll_path('Everything32.dll', 64) == 'Everything64.dll'
+    assert matching_dll_path('everything64.DLL', 32) == 'Everything32.dll'
+    assert matching_dll_path('Everything64.dll', 64) == 'Everything64.dll'
+    assert matching_dll_path('C:\\sdk\\Everything32.dll', 64) == \
+        'C:\\sdk\\Everything32.dll'
+
+    # 9. Live search
     import check_live_search
     check_live_search.check(e)
 
