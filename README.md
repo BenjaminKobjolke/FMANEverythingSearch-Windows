@@ -10,8 +10,10 @@ A [fman](https://fman.io) plugin that integrates with [Everything](https://www.v
   search term (minimum 3 characters) and the hits open as a result list
 - The prompt remembers your last search term and preselects it, so Enter repeats
   the search and typing replaces it
-- Type "Everything in this folder" or press Alt+Shift+E to search only the current
-  folder and its subfolders
+- Type "Everything in this folder" or press Alt+Shift+E for the live search in the
+  current folder and its subfolders only
+- The live search window stays open while you work in the panes: Tab moves between
+  it and the panes, and its `–` button minimizes it to the status bar
 - View search results in a custom view
 - Navigate to files or directories by clicking on them
 
@@ -32,7 +34,7 @@ If you prefer to use the Everything API server instead of the bundled DLL for se
 
 ### Live search (Alt+E)
 
-Press Alt+E and start typing. From the 3rd character on, the picker lists the
+Press Alt+E and start typing. From the 3rd character on, the window lists the
 matching files and folders (at most 100), each with its folder shown below the
 name, and updates as you type.
 
@@ -41,9 +43,41 @@ name, and updates as you type.
 - Shift+Enter shows all hits in the pane as the result list described below, so
   copy, move and delete work on them.
 
+The window behaves like fman's progress windows:
+
+- Tab leaves it for the panes, and Tab from the last pane comes back to it.
+  Clicking a pane does not close it.
+- `–` minimizes it to the status bar. Click its icon there or press the shortcut
+  again to bring it back with its search term and hits. With the keyboard, press
+  Shift+Tab in the search field and then Space.
+- Esc closes it. Enter closes it too and opens the hit in the pane you started
+  the search from.
+
 The live search needs fman++ (it uses the picker's live refresh and Shift+Enter).
-In classic fman, use the prompt-based search below. When Everything is not
-running or nothing matches, the message appears as a row in the picker.
+In classic fman, use the prompt-based search below. An fman++ without
+`show_quicksearch_window` shows the live search as a popup, which closes when you
+click outside. When nothing matches, the message appears as a row in the window.
+
+When Everything does not answer, the row offers to fix it: press Enter to restart
+Everything. A frozen app is noticed after about 3 seconds. The window stays on your
+search term, shows "Restarting Everything..." and runs the search again when
+Everything is ready. You can close the window meanwhile; the restart still finishes.
+
+After a start, Everything may need minutes to load its index. The row then shows what
+Everything's own status bar says (for example "Updating database...") and how long it
+has been running, and the hits appear by themselves when it is done. Everything does
+not report a percentage. If its window was never opened, there is no status bar to
+read, and the row says "Loading its index.".
+
+- A frozen Everything app is ended and started again. This needs no administrator
+  rights. The app cannot save its index then, so it may need minutes to catch up.
+- An app that answers again is not ended. The exception is one that answers but never
+  returns the search. An app that is closed is started.
+- The Everything service is started only if it is stopped. Windows then asks for
+  administrator rights.
+- If the restart fails, the row says why, and Enter tries again.
+
+How this works is described in [docs/EVERYTHING_RESTART.md](docs/EVERYTHING_RESTART.md).
 
 ### Prompt-based search
 
@@ -72,10 +106,10 @@ cursor. Hits that were moved away or deleted leave the list.
 
 ### Search the current folder only
 
-Type "Everything in this folder" in the command palette or press Alt+Shift+E. The
-prompt names the folder you are in, and the search covers that folder and all its
-subfolders — files from other folders and drives stay out. Results open in the same
-result list, and failures show the same dialogs as the normal search.
+Type "Everything in this folder" in the command palette or press Alt+Shift+E. This
+opens the [live search](#live-search-alte) with the folder you are in as its title.
+It covers that folder and all its subfolders — files from other folders and drives
+stay out. Shift+Enter shows the hits in the same result list.
 
 The command is only available in folders on disk; it is hidden in the palette
 elsewhere, e.g. inside a result list. The search term is shared with Alt+E, so
@@ -93,16 +127,19 @@ results are no longer cached, where a dialog cannot safely be shown.
 | Message | Meaning |
 |---|---|
 | `Everything is not running, or fman cannot reach it.` | Everything answered nothing at all. Either it is not open, or it runs **as administrator** while fman does not. The two are indistinguishable through the SDK, so the message covers both. |
-| `Everything has no index loaded.` | Everything is reachable but has no database. Either it is still indexing, or the **Everything service is stopped** — with the service down the index never loads, so waiting will not help. Start it from an admin prompt with `sc start Everything`. Note that a search issued in this state never returns, so the plugin refuses it up front rather than hanging. |
-| `Everything is running but fman cannot reach it.` | A call into Everything hung and was abandoned. Same causes as above; Everything search stays disabled until fman is restarted. |
+| `Everything is still loading its index.` | Everything runs and is loading or updating its index. The second line says what it is doing. Wait; nothing is broken. |
+| `Everything has no index loaded.` | The **Everything service is stopped**, so the index never loads. Press Alt+E, then Enter on the message to start it, or run `sc start Everything` as administrator. A search issued in this state never returns, so the plugin refuses it up front. |
+| `Everything is running but fman cannot reach it.` | A call into Everything hung and was abandoned, usually because the Everything app itself is frozen (its service can still be running). Search stays disabled until you restart Everything with Alt+E and Enter, see [Live search](#live-search-alte). |
 | `Everything DLL not found.` / `Wrong Everything DLL bitness.` | Fix `dll_path` in `settings.json`. For the two bundled DLLs the plugin picks the one matching fman by itself, so a bitness error means `dll_path` points at a DLL of your own. |
 | `No files matching '…'.` | The search worked; nothing matched. Not an error. |
 
 If the DLL is unusable the plugin still tries the API server, and says so in the
 Path column rather than reporting a bare connection error.
 
-Once an IPC call has hung, Everything stays unreachable for the rest of the fman
-session — fix the cause and restart fman.
+Once an IPC call has hung, every later search fails at once instead of waiting
+again, even if you restart Everything yourself. Restart it from the live search
+(Alt+E, then Enter on the message): this also frees the hung call, so fman does not
+need a restart.
 
 ## Debugging
 
@@ -115,6 +152,13 @@ To check the failure handling without running fman:
 
 ```
 python check_everything.py
+```
+
+To check with the real Everything DLL that a frozen app can be recovered (Windows,
+needs pywin32; uses a fake Everything on an invisible desktop, not yours):
+
+```
+python check_restart_integration.py
 ```
 
 ## License
