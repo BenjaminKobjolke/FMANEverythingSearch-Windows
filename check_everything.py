@@ -116,7 +116,7 @@ def main():
     multiline = e.SearchUnavailable(e.HUNG_MSG, e.HUNG_REMEDY)
     assert '\n' in multiline.alert_text, 'remedy lost its line breaks'
     assert '\n' not in multiline.cell_remedy, 'pane cell must be a single line'
-    assert 'Everything service' in multiline.cell_remedy
+    assert 'Alt+E' in multiline.cell_remedy
 
     # Every message that can reach a dialog, including the combined DLL+API one
     # built at runtime - that is the one that was too wide.
@@ -127,6 +127,7 @@ def main():
         ('dll+api', e.HUNG_MSG,
          e.HUNG_REMEDY + '\n\nThe API server is not reachable either.\n'
                          'See fman_everything.log in your temp folder.'),
+        *((text[0], *text) for text in e.restart.FAILURES),
     ]:
         width = _widest(e.SearchUnavailable(headline, remedy).alert_text)
         assert width <= 60, f'{label!r} alert line is {width} chars - dialog will wrap'
@@ -171,8 +172,8 @@ def main():
         assert paths == ['everything:///gutschein'], paths
 
         # 4d. Scoped search: the folder becomes part of the Everything query and
-        #     the result path, but alerts and the remembered term keep the plain
-        #     term. Zero results first: a hit is cached under the scoped query.
+        #     the result path, but alerts keep the plain term. Zero results first:
+        #     a hit is cached under the scoped query.
         assert e.scoped_query('C:\\proj', 'abc') == '"C:\\proj\\" abc'
         assert e.scoped_query('C:\\', 'abc') == '"C:\\" abc'
         scoped = '"C:\\proj\\" gutschein'
@@ -181,7 +182,7 @@ def main():
         alerts.clear()
         paths.clear()
         e.search_everything = lambda q: (queries.append(q), (0, []))[1]
-        e._set_everything_path(_Cmd(), scope_folder='C:\\proj')
+        e.commands._search_and_show(_Pane(), 'gutschein', 'C:\\proj')
         assert paths == [], 'navigated despite zero scoped results'
         assert len(alerts) == 1 and "No files matching 'gutschein'" in alerts[0], alerts
         assert queries == [scoped], queries
@@ -190,11 +191,10 @@ def main():
         queries.clear()
         e.search_everything = lambda q: (queries.append(q), (1, [
             {'filename': 'a', 'path': 'p', 'size': 0, 'date_modified': ''}]))[1]
-        e._set_everything_path(_Cmd(), scope_folder='C:\\proj')
+        e.commands._search_and_show(_Pane(), 'gutschein', 'C:\\proj')
         assert alerts == [], f'alerted on a successful scoped search: {alerts}'
         assert queries == [scoped], queries
         assert paths[-1] == 'everything:///' + urllib.parse.quote(scoped), paths
-        assert e.commands._last_search_term == 'gutschein', e.commands._last_search_term
 
         # The command is offered only in a folder on disk.
         def _in_folder(url):
@@ -272,6 +272,10 @@ def main():
     # 9. Live search
     import check_live_search
     check_live_search.check(e)
+
+    # 10. Restart Everything from the live search
+    import check_restart
+    check_restart.check(e)
 
     print('OK - all checks passed')
     return 0
