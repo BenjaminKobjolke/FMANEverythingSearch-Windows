@@ -100,12 +100,7 @@ def _check_recovery(e, mode):
         launch()
         blocked = search()
         # Not apps[-1].pid: a venv's python.exe only launches the real one.
-        start = time.monotonic()
-        frozen = not e.windows.app_answers()
-        assert frozen == (mode == 'freeze'), f'{mode}: frozen={frozen}'
-        assert time.monotonic() - start < 3, 'detecting the freeze took too long'
-        e.search._dll_hung, e.search._hung_pid = True, e.restart.app_pid()
-        e.search._hung_silent = not frozen
+        e.search._hung_call, e.search._hung_pid = blocked, e.restart.app_pid()
         e.restart_and_wait()
         assert len(apps) == 2 and apps[0].poll() is not None, 'app not restarted'
         blocked.join(2)
@@ -113,7 +108,7 @@ def _check_recovery(e, mode):
 
         # Reaches the new app only if the DLL dropped the lock of the first call.
         blocked = search()
-        e.restart.end_frozen_app(e.restart.app_pid(), silent=True)
+        e.restart.end_frozen_app(e.restart.app_pid())
         blocked.join(2)
         assert not blocked.is_alive(), f'{mode}: second call stayed blocked'
     finally:

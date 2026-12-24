@@ -5,11 +5,12 @@ helpers in everything/windows.py are replaced by fakes, so no real process or
 service is touched. Called from check_everything.main().
 """
 import socket
+import threading
 import time
 
 APP_EXE = 'C:\\Everything\\Everything.exe'
 HELPERS = (
-    'window_pid', 'process_exe', 'installed_exe', 'terminate', 'app_answers',
+    'window_pid', 'process_exe', 'installed_exe', 'terminate',
     'release_blocked_calls', 'service_stopped', 'start_service', 'launch',
 )
 
@@ -18,10 +19,10 @@ class _Windows:
     """Fake Windows state; records what the restart did to it."""
 
     def __init__(self, pid=7, exe=APP_EXE, installed=APP_EXE, stopped=False,
-                 allow_service=True, access_denied=False, answers=False):
+                 allow_service=True, access_denied=False):
         self.pid, self.exe, self.installed = pid, exe, installed
         self.stopped, self.allow_service = stopped, allow_service
-        self.access_denied, self.answers = access_denied, answers
+        self.access_denied = access_denied
         self.done = []
 
     def window_pid(self):
@@ -38,9 +39,6 @@ class _Windows:
             raise PermissionError()
         self.done.append(('end', pid))
         self.pid = None
-
-    def app_answers(self):
-        return self.answers
 
     def release_blocked_calls(self):
         self.done.append('release')
@@ -64,16 +62,26 @@ class _Dll:
         return True
 
 
-def _restart(e, windows, hung, hung_pid=7, silent=False):
-    """Runs restart_and_wait() against `windows`; returns the error, if any."""
+def _use(e, windows):
     for name in HELPERS:
         setattr(e.windows, name, getattr(windows, name))
-    e.search._dll_hung = hung
-    e.search._hung_pid, e.search._hung_silent = hung_pid, silent
+
+
+def _restart(e, windows, hung):
+    """Runs restart_and_wait() against `windows`; returns the error, if any."""
+    _use(e, windows)
+    answer = threading.Event()
+    e.search._hung_call = None
+    if hung:
+        e.search._hung_call = threading.Thread(target=answer.wait, daemon=True)
+        e.search._hung_call.start()
+    e.search._hung_pid = 7
     try:
         e.restart_and_wait()
     except e.SearchUnavailable as error:
         return error
+    finally:
+        answer.set()
     return None
 
 
@@ -81,7 +89,7 @@ def _check_what_is_restarted(e):
     frozen = _Windows()
     assert _restart(e, frozen, hung=True) is None
     assert frozen.done == [('end', 7), 'release', ('start', APP_EXE)], frozen.done
-    assert not e.search._dll_hung, 'the DLL stayed disabled after a restart'
+    assert e.search._hung_call is None, 'the DLL stayed disabled after a restart'
 
     healthy = _Windows()
     assert _restart(e, healthy, hung=False) is None
@@ -91,16 +99,6 @@ def _check_what_is_restarted(e):
     replaced = _Windows(pid=8)
     assert _restart(e, replaced, hung=True) is None
     assert replaced.done == ['release'], replaced.done
-
-    # It was only slow and answers again: ending it would cost its index.
-    recovered = _Windows(answers=True)
-    assert _restart(e, recovered, hung=True) is None
-    assert recovered.done == ['release'], recovered.done
-
-    # It answers, but the search never came back: only a new start helps.
-    silent = _Windows(answers=True)
-    assert _restart(e, silent, hung=True, silent=True) is None
-    assert ('end', 7) in silent.done, silent.done
 
     closed = _Windows(pid=None)
     assert _restart(e, closed, hung=False) is None
@@ -125,7 +123,7 @@ def _check_failures(e):
     elevated = _Windows(access_denied=True)
     error = _restart(e, elevated, hung=True)
     assert error.headline == e.restart.ELEVATED[0], error.headline
-    assert elevated.done == [] and e.search._dll_hung, elevated.done
+    assert elevated.done == [] and e.search._hung_call is not None, elevated.done
 
     # Declining the administrator prompt must not leave the app ended. The DLL is
     # usable again, so a retry must not end the app that was just started.
@@ -134,7 +132,7 @@ def _check_failures(e):
     assert error.headline == e.restart.SERVICE_NOT_STARTED[0], error.headline
     assert declined.done == \
         [('end', 7), 'release', 'service', ('start', APP_EXE)], declined.done
-    assert not e.search._dll_hung
+    assert e.search._hung_call is None
 
 
 def _check_wait(e):
@@ -167,18 +165,72 @@ def _check_index_problem(e):
         e.windows.service_stopped, e.windows.app_status = originals
 
 
-def _check_early_timeout(e):
-    """A frozen app is given up on at once, a slow one gets the full time."""
-    start = time.monotonic()
+def _search(e):
+    """Runs search_everything(); returns the hits, or the headline of the failure."""
     try:
-        e._call_with_timeout(lambda: time.sleep(5), 4, lambda: False, 0.05)
-    except e.Timeout as timeout:
-        assert timeout.frozen
-    else:
-        raise AssertionError('a frozen app was not given up on')
-    assert time.monotonic() - start < 1
-    slow = e._call_with_timeout(lambda: time.sleep(0.3) or 'hit', 4, lambda: True, 0.05)
-    assert slow == 'hit', slow
+        return e.search.search_everything('abc')
+    except e.SearchUnavailable as error:
+        return error.headline
+
+
+def _check_late_answer(e):
+    """A search that is only slow must not keep the DLL disabled, or cost the app."""
+    windows = _Windows()
+    _use(e, windows)
+    answer = threading.Event()
+    calls = []
+
+    def probe(query):
+        calls.append(query)
+        answer.wait()
+        return 'hits'
+    e.search._hung_call = None
+    e.search._dll_probe_and_search = probe
+    e.search.SEARCH_SECONDS = 0.05
+    assert _search(e) == e.HUNG_MSG
+    assert _search(e) == e.HUNG_MSG and len(calls) == 1, 'searched a blocked DLL'
+
+    answer.set()
+    e.search._hung_call.join(5)
+    e.restart_and_wait()
+    assert windows.done == [], f'restarted an app that answered: {windows.done}'
+    e.search.SEARCH_SECONDS = 5
+    assert _search(e) == 'hits', 'the DLL stayed disabled after a late answer'
+
+
+def _check_auto_start(e):
+    """A closed app is started by the search itself, but not again and again."""
+    def probe(query):
+        if e.windows.window_pid() is None and ('start', APP_EXE) not in closed.done:
+            raise AssertionError('searched before Everything was started')
+        return 'hits'
+    e.search._hung_call = None
+    e.search._dll_probe_and_search = probe
+    e.search._auto_started_at = None
+
+    # Not the service: that would show an administrator prompt while typing.
+    closed = _Windows(pid=None, stopped=True)
+    _use(e, closed)
+    assert _search(e) == 'hits'
+    assert closed.done == [('start', APP_EXE)], closed.done
+
+    # The fake app is still closed, as if it crashed while loading its index.
+    _search(e)
+    assert closed.done == [('start', APP_EXE)], f'crash loop: {closed.done}'
+    e.search._auto_started_at -= e.search.AUTO_START_PAUSE_SECONDS
+    _search(e)
+    assert len(closed.done) == 2, 'not started again after the pause'
+
+    # Whatever owns the window, for example an Everything we may not look into.
+    e.search._auto_started_at = None
+    unknown = _Windows(exe='')
+    _use(e, unknown)
+    _search(e)
+    assert unknown.done == [], unknown.done
+
+    missing = _Windows(pid=None, installed=None)
+    _use(e, missing)
+    assert _search(e) == e.restart.NOT_FOUND[0]
 
 
 def _check_api_probe(e):
@@ -195,18 +247,25 @@ def _check_api_probe(e):
 
 def check(e):
     originals = {name: getattr(e.windows, name) for name in HELPERS}
-    original_dll = e.search.everything_dll
-    e.search.everything_dll = _Dll()
+    search_names = (
+        'everything_dll', 'DLL_LOAD_ERROR', 'SETTINGS', 'api_listening',
+        '_dll_probe_and_search', 'SEARCH_SECONDS', '_hung_call', '_hung_pid',
+        '_auto_started_at',
+    )
+    search_state = {name: getattr(e.search, name) for name in search_names}
+    e.search.everything_dll, e.search.DLL_LOAD_ERROR = _Dll(), None
+    e.search.SETTINGS = {'mode': 'dll', 'api_endpoint': ''}
+    e.search.api_listening = lambda endpoint: False
     try:
         _check_what_is_restarted(e)
         _check_failures(e)
         _check_wait(e)
         _check_index_problem(e)
-        _check_early_timeout(e)
+        _check_late_answer(e)
+        _check_auto_start(e)
         _check_api_probe(e)
     finally:
         for name, helper in originals.items():
             setattr(e.windows, name, helper)
-        e.search.everything_dll = original_dll
-        e.search._dll_hung = False
-        e.search._hung_pid, e.search._hung_silent = None, False
+        for name, value in search_state.items():
+            setattr(e.search, name, value)
