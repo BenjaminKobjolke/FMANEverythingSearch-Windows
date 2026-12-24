@@ -44,17 +44,15 @@ def find_app() -> str:
     return exe
 
 
-def end_frozen_app(hung_pid: Optional[int], silent: bool) -> None:
+def end_frozen_app(hung_pid: Optional[int]) -> None:
     """
     End the app `hung_pid` and free the DLL call that is blocked on it.
 
-    An app started since the hang is left alone, and so is one that answers
-    again: it was only slow, and ending it costs minutes of loading the index.
-    `silent` means it answered all along but never returned the search.
+    An app started since the hang is left alone: ending it costs minutes of
+    loading the index.
     """
     pid = app_pid()
-    if pid is not None and pid == hung_pid \
-            and (silent or not windows.app_answers()):
+    if pid is not None and pid == hung_pid:
         logger.info(f"Ending frozen Everything app, pid {pid}")
         try:
             windows.terminate(pid)
@@ -69,16 +67,22 @@ def end_frozen_app(hung_pid: Optional[int], silent: bool) -> None:
 def start_app(exe: str) -> None:
     """Start what is not running: the service, then the app."""
     service_ok = not windows.service_stopped() or windows.start_service()
-    if app_pid() is None:
-        logger.info(f"Starting {exe}")
-        try:
-            windows.launch(exe)
-        except OSError as e:
-            logger.error(f"Could not start Everything: {e}")
-            raise _failure(NOT_STARTED)
+    launch_if_closed(exe)
     if not service_ok:
         # Only now, so declining the prompt does not leave the app ended.
         raise _failure(SERVICE_NOT_STARTED)
+
+
+def launch_if_closed(exe: str) -> None:
+    """Start only the app, which never needs the administrator prompt."""
+    if app_pid() is not None:
+        return
+    logger.info(f"Starting {exe}")
+    try:
+        windows.launch(exe)
+    except OSError as e:
+        logger.error(f"Could not start Everything: {e}")
+        raise _failure(NOT_STARTED)
 
 
 def wait_until_ready(

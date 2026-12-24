@@ -2,7 +2,7 @@
 
 fman++ calls the item source on the GUI thread on every keystroke, and an
 Everything search can block for seconds (or, when Everything hangs, until the
-10 s timeout). So the source never searches itself: it answers from a
+30 s timeout). So the source never searches itself: it answers from a
 per-query cache and runs the search on a debounced timer thread, then asks the
 picker to refresh.
 """

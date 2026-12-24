@@ -16,12 +16,9 @@ DLL_WINDOW_CLASS = 'EVERYTHING_DLL'
 SERVICE_NAME = 'Everything'
 INSTALL_KEY = r'SOFTWARE\voidtools\Everything'
 
-WM_NULL = 0x0000
 WM_GETTEXT = 0x000D
 WM_QUIT = 0x0012
 SMTO_ABORTIFHUNG = 0x0002
-# A healthy Everything answers in under a millisecond, even while it loads.
-ANSWER_MILLISECONDS = 2000
 STATUS_MILLISECONDS = 500
 PROCESS_TERMINATE = 0x0001
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -88,12 +85,6 @@ def window_pid() -> Optional[int]:
     pid = wintypes.DWORD()
     _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     return pid.value or None
-
-
-def app_answers() -> bool:
-    """Whether the app's window reacts; a frozen app does not."""
-    hwnd = _user32.FindWindowExW(None, None, APP_WINDOW_CLASS, None)
-    return bool(hwnd) and _send(hwnd, WM_NULL, 0, 0, ANSWER_MILLISECONDS)
 
 
 def app_status() -> Tuple[str, int]:

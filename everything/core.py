@@ -1,7 +1,6 @@
 import ctypes
 import os
 import threading
-import time
 from ctypes.wintypes import BOOL, LPCWSTR, DWORD, LPWSTR, PULARGE_INTEGER
 from fman import clear_status_message, show_status_message
 
@@ -80,12 +79,12 @@ def _one_line(text):
 
 class Timeout(Exception):
     """
-    A call into the Everything DLL did not return in time. `frozen` is True when
-    it was given up on early because Everything itself stopped answering.
+    A call into the Everything DLL did not return in time. `thread` still waits for
+    it, and ends when the call returns after all.
     """
-    def __init__(self, frozen=False):
+    def __init__(self, thread):
         super().__init__()
-        self.frozen = frozen
+        self.thread = thread
 
 class SearchUnavailable(Exception):
     """
@@ -138,10 +137,7 @@ def _is_placeholder(path):
 # elevated (or the Everything service stopped), WinDLL() loads fine but the first
 # IPC call - even Everything_GetMajorVersion() - never returns. No try/except can
 # catch that, so every DLL call goes through a thread we are willing to abandon.
-#
-# A healthy search can take over 10 s, so a short limit would report false hangs.
-# `is_answering` tells a slow Everything from a frozen one within seconds.
-def _call_with_timeout(fn, secs, is_answering=None, check_secs=1):
+def _call_with_timeout(fn, secs):
     box = {}
     def run():
         try:
@@ -150,18 +146,10 @@ def _call_with_timeout(fn, secs, is_answering=None, check_secs=1):
             box['err'] = e
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
-    deadline = time.monotonic() + secs
-    frozen = False
-    while thread.is_alive() and not frozen:
-        left = deadline - time.monotonic()
-        if left <= 0:
-            break
-        thread.join(left if is_answering is None else min(left, check_secs))
-        frozen = thread.is_alive() and is_answering is not None \
-            and not is_answering()
+    thread.join(secs)
     if thread.is_alive():
         # Deliberately abandoned. Joining again would hang us too.
-        raise Timeout(frozen)
+        raise Timeout(thread)
     if 'err' in box:
         raise box['err']
     return box['ok']
@@ -180,7 +168,7 @@ HUNG_MSG = "Everything is running but fman cannot reach it."
 HUNG_REMEDY = "Press Alt+E to restart Everything."
 # Everything answers version queries but has no index loaded. Checking this is not
 # just cosmetic: a search issued in this state never returns, so the preflight turns
-# a 10-second hang into an instant message.
+# a 30-second hang into an instant message.
 INDEXING_MSG = "Everything has no index loaded."
 INDEXING_REMEDY = "Its service is stopped.\nPress Alt+E to start it."
 LOADING_MSG = "Everything is still loading its index."

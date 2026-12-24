@@ -2,6 +2,7 @@ import ctypes
 import datetime
 import os
 import threading
+import time
 
 from . import windows
 from .api import api_listening, search_everything_api
@@ -11,16 +12,23 @@ from .core import (
     _call_with_timeout, everything_dll,
 )
 from .restart import (
-    app_pid, end_frozen_app, find_app, index_problem, start_app, wait_until_ready,
+    app_pid, end_frozen_app, find_app, index_problem, launch_if_closed, start_app,
+    wait_until_ready,
 )
 from .settings import SETTINGS, logger, log_file
 
-# Once an IPC call has hung, the DLL stays wedged until restart_and_wait().
-# Without this flag every later search leaks another permanently blocked thread
-# and waits out the full timeout again.
-_dll_hung = False
+# Healthy searches have taken 14 s. Everything's window does not answer during a
+# slow search, so only time can tell slow from frozen.
+SEARCH_SECONDS = 30
+# So that an Everything that crashes while loading is not started over and over.
+AUTO_START_PAUSE_SECONDS = 300
+
+# The thread of a call that did not return in time. The DLL is blocked until it
+# ends, by a late answer or by restart_and_wait(). Searching meanwhile would leak
+# another blocked thread and wait out the full timeout again.
+_hung_call = None
 _hung_pid = None  # The app that call was waiting for.
-_hung_silent = False  # It kept answering, but never returned the search.
+_auto_started_at = None
 
 # The Everything SDK keeps the query and its results in process globals, so two
 # searches must never interleave; the live picker searches from timer threads.
@@ -148,19 +156,38 @@ def _dll_probe_and_search(query):
 def _dll_ready():
     return bool(everything_dll.Everything_GetMajorVersion())
 
+def _dll_blocked():
+    return _hung_call is not None and _hung_call.is_alive()
+
+def _start_closed_app():
+    """Start Everything if it is closed, at most once per pause."""
+    global _auto_started_at
+
+    # Not app_pid(): any window means it runs, even if we may not look into it.
+    if windows.window_pid() is not None:
+        return
+    now = time.monotonic()
+    if _auto_started_at is not None \
+            and now - _auto_started_at < AUTO_START_PAUSE_SECONDS:
+        return
+    exe = find_app()
+    _auto_started_at = now
+    launch_if_closed(exe)
+    wait_until_ready(_dll_ready)
+
 def restart_and_wait():
     """
     Restart Everything and block until it answers; its index may still be loading
     then. Raises SearchUnavailable with the reason if that fails.
     """
-    global _dll_hung
+    global _hung_call
 
     with _search_lock:
         exe = find_app()
-        if _dll_hung:
-            end_frozen_app(_hung_pid, _hung_silent)
+        if _dll_blocked():
+            end_frozen_app(_hung_pid)
             # Now, so a retry cannot end an app that is only loading its index.
-            _dll_hung = False
+            _hung_call = None
         start_app(exe)
         wait_until_ready(_dll_ready)
 
@@ -178,7 +205,7 @@ def search_everything(query):
     Raises:
         Exception: If the search fails
     """
-    global _dll_hung, _hung_pid, _hung_silent
+    global _hung_call, _hung_pid
 
     with _search_lock:
         if SETTINGS['mode'] != 'dll':
@@ -198,16 +225,16 @@ def search_everything(query):
             dll_problem = SearchUnavailable(
                 "Everything DLL was not loaded.", f"See {log_file}"
             )
-        elif _dll_hung:
+        elif _dll_blocked():
             dll_problem = SearchUnavailable(HUNG_MSG, HUNG_REMEDY, can_restart=True)
         else:
             try:
+                _start_closed_app()
                 return _call_with_timeout(
-                    lambda: _dll_probe_and_search(query), 10, windows.app_answers
+                    lambda: _dll_probe_and_search(query), SEARCH_SECONDS
                 )
             except Timeout as e:
-                _dll_hung, _hung_pid = True, app_pid()
-                _hung_silent = not e.frozen
+                _hung_call, _hung_pid = e.thread, app_pid()
                 logger.error("Everything DLL call timed out; disabling DLL mode")
                 dll_problem = SearchUnavailable(
                     HUNG_MSG, HUNG_REMEDY, can_restart=True
