@@ -19,12 +19,13 @@ A [fman](https://fman.io) plugin that integrates with [Everything](https://www.v
 
 ## Requirements
 
-- [Everything](https://www.voidtools.com/) must be installed and running
+- [Everything](https://www.voidtools.com/) must be installed. If it is closed, a search
+  starts it.
 
 ## Installation
 
 1. Install the plugin from fman's [Plugin Repository](https://fman.io/docs/plugins)
-2. Make sure Everything is installed and running
+2. Make sure Everything is installed
 
 **(Optional) Using the API Server:**
 
@@ -58,10 +59,15 @@ In classic fman, use the prompt-based search below. An fman++ without
 `show_quicksearch_window` shows the live search as a popup, which closes when you
 click outside. When nothing matches, the message appears as a row in the window.
 
+When Everything is closed or has crashed, the search starts it by itself, at most once
+every 5 minutes. If it closes again within that time, the row asks you to press Enter.
+
 When Everything does not answer, the row offers to fix it: press Enter to restart
-Everything. A frozen app is noticed after about 3 seconds. The window stays on your
-search term, shows "Restarting Everything..." and runs the search again when
-Everything is ready. You can close the window meanwhile; the restart still finishes.
+Everything. This takes 30 seconds to appear, because a slow search cannot be told from a
+frozen app any earlier. If the answer still arrives later, searching works again without
+a restart. After Enter, the window stays on your search term, shows "Restarting
+Everything..." and runs the search again when Everything is ready. You can close the
+window meanwhile; the restart still finishes.
 
 After a start, Everything may need minutes to load its index. The row then shows what
 Everything's own status bar says (for example "Updating database...") and how long it
@@ -71,8 +77,7 @@ read, and the row says "Loading its index.".
 
 - A frozen Everything app is ended and started again. This needs no administrator
   rights. The app cannot save its index then, so it may need minutes to catch up.
-- An app that answers again is not ended. The exception is one that answers but never
-  returns the search. An app that is closed is started.
+- The app is ended only while the search it did not answer is still waiting.
 - The Everything service is started only if it is stopped. Windows then asks for
   administrator rights.
 - If the restart fails, the row says why, and Enter tries again.
@@ -126,20 +131,20 @@ results are no longer cached, where a dialog cannot safely be shown.
 
 | Message | Meaning |
 |---|---|
-| `Everything is not running, or fman cannot reach it.` | Everything answered nothing at all. Either it is not open, or it runs **as administrator** while fman does not. The two are indistinguishable through the SDK, so the message covers both. |
+| `Everything is not running, or fman cannot reach it.` | Everything answered nothing at all. Either it closed again within 5 minutes of being started by a search, or it runs **as administrator** while fman does not. The two are indistinguishable through the SDK, so the message covers both. |
 | `Everything is still loading its index.` | Everything runs and is loading or updating its index. The second line says what it is doing. Wait; nothing is broken. |
 | `Everything has no index loaded.` | The **Everything service is stopped**, so the index never loads. Press Alt+E, then Enter on the message to start it, or run `sc start Everything` as administrator. A search issued in this state never returns, so the plugin refuses it up front. |
-| `Everything is running but fman cannot reach it.` | A call into Everything hung and was abandoned, usually because the Everything app itself is frozen (its service can still be running). Search stays disabled until you restart Everything with Alt+E and Enter, see [Live search](#live-search-alte). |
+| `Everything is running but fman cannot reach it.` | A call into Everything hung and was abandoned, usually because the Everything app itself is frozen (its service can still be running). Search stays disabled until the call returns or you restart Everything with Alt+E and Enter, see [Live search](#live-search-alte). |
 | `Everything DLL not found.` / `Wrong Everything DLL bitness.` | Fix `dll_path` in `settings.json`. For the two bundled DLLs the plugin picks the one matching fman by itself, so a bitness error means `dll_path` points at a DLL of your own. |
 | `No files matching '…'.` | The search worked; nothing matched. Not an error. |
 
 If the DLL is unusable the plugin still tries the API server, and says so in the
 Path column rather than reporting a bare connection error.
 
-Once an IPC call has hung, every later search fails at once instead of waiting
-again, even if you restart Everything yourself. Restart it from the live search
-(Alt+E, then Enter on the message): this also frees the hung call, so fman does not
-need a restart.
+While an IPC call hangs, every later search fails at once instead of waiting again.
+Restarting Everything yourself does not always free the hung call. Restarting it from
+the live search (Alt+E, then Enter on the message) does, so fman does not need a
+restart.
 
 ## Debugging
 
